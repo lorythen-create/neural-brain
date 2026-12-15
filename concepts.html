@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Neural Brain · Concetti</title>
+  <style>
+    [hidden] { display: none !important; }
+    body { margin: 0; background: #0b0f1a; color: #e6ecff; font-family: system-ui, sans-serif; }
+    .wrap { max-width: 640px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+    h1 { text-align: center; font-size: 2rem; margin: 0 0 1rem; }
+    h2 { font-size: 1.1rem; margin: 1.5rem 0 0.5rem; }
+    a { color: #8fa3d9; }
+    .card { display: flex; flex-direction: column; gap: 0.75rem; }
+    input, textarea, select, button {
+      padding: 0.7rem; border-radius: 8px; border: 1px solid #2a3558;
+      font-size: 1rem; font-family: inherit;
+    }
+    input, textarea, select { background: #141a2e; color: #e6ecff; }
+    textarea { min-height: 70px; resize: vertical; }
+    button { background: #4d6bff; color: white; border: none; cursor: pointer; }
+    button.secondary { background: #1b2340; border: 1px solid #2a3558; }
+    button.small { padding: 0.35rem 0.7rem; font-size: 0.85rem; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; color: #8fa3d9; font-size: 0.9rem; }
+    .item {
+      background: #141a2e; border: 1px solid #2a3558; border-radius: 10px;
+      padding: 0.8rem; margin-top: 0.6rem;
+      display: flex; justify-content: space-between; align-items: center; gap: 0.5rem;
+    }
+    .item h3 { margin: 0 0 0.2rem; font-size: 1rem; }
+    .item p { margin: 0; color: #8fa3d9; font-size: 0.85rem; white-space: pre-wrap; }
+    .rel { font-size: 0.95rem; }
+    .rel b { color: #8fa3d9; font-weight: 600; }
+    hr { border: none; border-top: 1px solid #2a3558; margin: 1.5rem 0 0.5rem; }
+    #msg { color: #8fa3d9; min-height: 1.5rem; text-align: center; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🧠 Concetti</h1>
+
+    <div id="need-login" hidden style="text-align:center">
+      <p>Per vedere i concetti devi prima accedere.</p>
+      <p><a href="index.html">Vai alla pagina di accesso</a></p>
+    </div>
+
+    <div id="app" hidden>
+      <div class="topbar">
+        <a href="index.html">← Torna alle note</a>
+        <span id="welcome"></span>
+      </div>
+
+      <h2>Nuovo concetto</h2>
+      <div class="card">
+        <input id="c-name" placeholder="Nome del concetto (es. Memoria)">
+        <input id="c-cat" placeholder="Categoria (es. Idea, Persona, Progetto)">
+        <textarea id="c-desc" placeholder="Descrizione breve (facoltativa)"></textarea>
+        <button id="btn-add-concept">Salva concetto</button>
+      </div>
+
+      <h2>Nuova relazione</h2>
+      <div class="card">
+        <select id="r-source"></select>
+        <input id="r-type" placeholder="Tipo di relazione (es. è parte di, causa, ispira)">
+        <select id="r-target"></select>
+        <button id="btn-add-rel">Collega i due concetti</button>
+      </div>
+
+      <hr>
+      <h2>I tuoi concetti</h2>
+      <div id="concepts"></div>
+
+      <h2>Le tue relazioni</h2>
+      <div id="relations"></div>
+    </div>
+
+    <p id="msg"></p>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script>
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    const msg = document.getElementById("msg");
+    const needLogin = document.getElementById("need-login");
+    const appBox = document.getElementById("app");
+    const conceptsBox = document.getElementById("concepts");
+    const relationsBox = document.getElementById("relations");
+    const selSource = document.getElementById("r-source");
+    const selTarget = document.getElementById("r-target");
+
+    let concepts = [];
+    let relations = [];
+
+    function vuoto(testo) {
+      const p = document.createElement("p");
+      p.style.color = "#8fa3d9";
+      p.style.textAlign = "center";
+      p.textContent = testo;
+      return p;
+    }
+
+    async function loadAll() {
+      const c = await db.from("concepts").select("*").order("created_at", { ascending: true });
+      const r = await db.from("relations").select("*").order("created_at", { ascending: false });
+      if (c.error || r.error) {
+        msg.textContent = "Errore nel caricamento: " + (c.error || r.error).message;
+        return;
+      }
+      concepts = c.data;
+      relations = r.data;
+      render();
+    }
+
+    function render() {
+      const nome = {};
+      concepts.forEach((c) => { nome[c.id] = c.name; });
+
+      [selSource, selTarget].forEach((sel, i) => {
+        const prima = sel.value;
+        sel.textContent = "";
+        const ph = document.createElement("option");
+        ph.value = "";
+        ph.textContent = i === 0 ? "Da quale concetto..." : "...a quale concetto";
+        sel.appendChild(ph);
+        concepts.forEach((c) => {
+          const o = document.createElement("option");
+          o.value = c.id;
+          o.textContent = c.name;
+          sel.appendChild(o);
+        });
+        sel.value = prima;
+      });
+
+      conceptsBox.textContent = "";
+      if (concepts.length === 0) {
+        conceptsBox.appendChild(vuoto("Nessun concetto ancora."));
+      }
+      concepts.forEach((c) => {
+        const item = document.createElement("div");
+        item.className = "item";
+        const sx = document.createElement("div");
+        const h = document.createElement("h3");
+        h.textContent = c.name + (c.category ? " · " + c.category : "");
+        sx.appendChild(h);
+        if (c.description) {
+          const p = document.createElement("p");
+          p.textContent = c.description;
+          sx.appendChild(p);
+        }
+        item.appendChild(sx);
+        const del = document.createElement("button");
+        del.className = "secondary small";
+        del.textContent = "Elimina";
+        del.onclick = () => deleteConcept(c);
+        item.appendChild(del);
+        conceptsBox.appendChild(item);
+      });
+
+      relationsBox.textContent = "";
+      if (relations.length === 0) {
+        relationsBox.appendChild(vuoto("Nessuna relazione ancora."));
+      }
+      relations.forEach((r) => {
+        const item = document.createElement("div");
+        item.className = "item";
+        const sx = document.createElement("div");
+        sx.className = "rel";
+        const a = document.createElement("span");
+        a.textContent = nome[r.source_concept_id] || "?";
+        const t = document.createElement("b");
+        t.textContent = " — " + r.type + " → ";
+        const b = document.createElement("span");
+        b.textContent = nome[r.target_concept_id] || "?";
+        sx.append(a, t, b);
+        item.appendChild(sx);
+        const del = document.createElement("button");
+        del.className = "secondary small";
+        del.textContent = "Elimina";
+        del.onclick = () => deleteRelation(r.id);
+        item.appendChild(del);
+        relationsBox.appendChild(item);
+      });
+    }
+
+    async function deleteConcept(c) {
+      const quante = relations.filter(
+        (r) => r.source_concept_id === c.id || r.target_concept_id === c.id
+      ).length;
+      const extra = quante > 0 ? "\nVerranno eliminate anche " + quante + " relazioni collegate." : "";
+      if (!confirm('Eliminare il concetto "' + c.name + '"?' + extra)) return;
+      const { error } = await db.from("concepts").delete().eq("id", c.id);
+      msg.textContent = error ? "Errore: " + error.message : "";
+      if (!error) loadAll();
+    }
+
+    async function deleteRelation(id) {
+      if (!confirm("Eliminare questa relazione?")) return;
+      const { error } = await db.from("relations").delete().eq("id", id);
+      msg.textContent = error ? "Errore: " + error.message : "";
+      if (!error) loadAll();
+    }
+
+    document.getElementById("btn-add-concept").onclick = async () => {
+      const name = document.getElementById("c-name").value.trim();
+      const category = document.getElementById("c-cat").value.trim();
+      const description = document.getElementById("c-desc").value.trim();
+      if (!name) { msg.textContent = "Scrivi il nome del concetto."; return; }
+      const { error } = await db.from("concepts").insert({ name, category, description });
+      if (error) { msg.textContent = "Errore: " + error.message; return; }
+      msg.textContent = "";
+      ["c-name", "c-cat", "c-desc"].forEach((id) => { document.getElementById(id).value = ""; });
+      loadAll();
+    };
+
+    document.getElementById("btn-add-rel").onclick = async () => {
+      const source_concept_id = selSource.value;
+      const target_concept_id = selTarget.value;
+      const type = document.getElementById("r-type").value.trim();
+      if (!source_concept_id || !target_concept_id) {
+        msg.textContent = "Scegli i due concetti da collegare.";
+        return;
+      }
+      if (source_concept_id === target_concept_id) {
+        msg.textContent = "Scegli due concetti diversi.";
+        return;
+      }
+      if (!type) { msg.textContent = "Scrivi il tipo di relazione."; return; }
+      const { error } = await db.from("relations").insert({ source_concept_id, target_concept_id, type });
+      if (error) { msg.textContent = "Errore: " + error.message; return; }
+      msg.textContent = "";
+      document.getElementById("r-type").value = "";
+      loadAll();
+    };
+
+    db.auth.getSession().then(({ data }) => {
+      const session = data.session;
+      needLogin.hidden = !!session;
+      appBox.hidden = !session;
+      if (session) {
+        document.getElementById("welcome").textContent = session.user.email;
+        loadAll();
+      }
+    });
+  </script>
+</body>
+</html>
