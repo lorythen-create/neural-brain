@@ -28,6 +28,7 @@
     button { background: #4d6bff; color: white; border: none; cursor: pointer; }
     button.secondary { background: #1b2340; border: 1px solid #2a3558; }
     button.small { padding: 0.35rem 0.7rem; font-size: 0.85rem; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
     .topbar {
       display: flex;
       justify-content: space-between;
@@ -37,6 +38,8 @@
       color: #8fa3d9;
       font-size: 0.9rem;
     }
+    .nav { display: flex; gap: 0.8rem; justify-content: center; margin-bottom: 1.2rem; font-size: 0.9rem; }
+    .nav a { color: #8fa3d9; text-decoration: none; }
     .note {
       background: #141a2e;
       border: 1px solid #2a3558;
@@ -50,6 +53,25 @@
     .tag { background: #1b2340; border-radius: 6px; padding: 0.1rem 0.4rem; margin-right: 0.3rem; }
     #msg { color: #8fa3d9; min-height: 1.5rem; text-align: center; margin-top: 1rem; }
     hr { border: none; border-top: 1px solid #2a3558; margin: 1.5rem 0 1rem; }
+    #suggestions {
+      background: #141a2e;
+      border: 1px solid #2a3558;
+      border-radius: 10px;
+      padding: 1rem;
+      margin-top: 1rem;
+    }
+    #suggestions h3 { margin: 0 0 0.8rem; font-size: 1.1rem; }
+    .sug-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 0;
+      border-bottom: 1px solid #1b2340;
+      font-size: 0.95rem;
+    }
+    .sug-item:last-child { border-bottom: none; }
+    .sug-actions { display: flex; gap: 0.4rem; }
   </style>
 </head>
 <body>
@@ -69,11 +91,25 @@
         <button id="btn-logout" class="secondary small">Esci</button>
       </div>
 
+      <div class="nav">
+        <a href="concepts.html">Concetti</a>
+        <a href="graph.html">Grafo 2D</a>
+        <a href="graph3d.html">Cervello 3D</a>
+      </div>
+
       <div class="card">
         <input id="note-title" placeholder="Titolo della nota">
         <textarea id="note-content" placeholder="Scrivi qui la tua nota..."></textarea>
         <input id="note-tags" placeholder="Tag separati da virgola (es. idee, lavoro)">
         <button id="btn-add">Salva nota</button>
+        <button id="btn-ai" class="secondary">Suggerisci concetti con AI</button>
+      </div>
+
+      <div id="suggestions" hidden>
+        <h3>Proposte dell’AI</h3>
+        <div id="sug-concepts"></div>
+        <div id="sug-relations" style="margin-top:1rem;"></div>
+        <button id="btn-close-sug" class="secondary small" style="margin-top:0.8rem;">Chiudi</button>
       </div>
 
       <hr>
@@ -95,6 +131,9 @@
     const msg = document.getElementById("msg");
     const notesBox = document.getElementById("notes");
     const searchInput = document.getElementById("search");
+    const sugBox = document.getElementById("suggestions");
+    const sugConcepts = document.getElementById("sug-concepts");
+    const sugRelations = document.getElementById("sug-relations");
 
     let notes = [];
 
@@ -208,6 +247,139 @@
       document.getElementById("note-content").value = "";
       document.getElementById("note-tags").value = "";
       loadNotes();
+    };
+
+    // === AI SUGGESTIONS ===
+    document.getElementById("btn-ai").onclick = async () => {
+      const title = document.getElementById("note-title").value.trim();
+      const content = document.getElementById("note-content").value.trim();
+
+      if (!title && !content) {
+        msg.textContent = "Scrivi almeno un titolo o un contenuto prima di chiedere all’AI.";
+        return;
+      }
+
+      const btn = document.getElementById("btn-ai");
+      btn.disabled = true;
+      btn.textContent = "Sto pensando...";
+      msg.textContent = "";
+
+      try {
+        const res = await fetch("/api/suggest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title, content })
+        });
+
+        const data = await res.json();
+
+        if (!res.ok) {
+          msg.textContent = "Errore AI: " + (data.error || "sconosciuto");
+          return;
+        }
+
+        showSuggestions(data);
+      } catch (err) {
+        msg.textContent = "Errore di rete: " + err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Suggerisci concetti con AI";
+      }
+    };
+
+    function showSuggestions(data) {
+      sugConcepts.innerHTML = "";
+      sugRelations.innerHTML = "";
+
+      if (data.concepts && data.concepts.length) {
+        const h = document.createElement("p");
+        h.style.margin = "0 0 0.4rem";
+        h.style.color = "#8fa3d9";
+        h.textContent = "Concetti proposti:";
+        sugConcepts.appendChild(h);
+
+        data.concepts.forEach((c) => {
+          const item = document.createElement("div");
+          item.className = "sug-item";
+          item.innerHTML = `<span><b>${c.name}</b> ${c.category ? "· " + c.category : ""}<br><small>${c.description || ""}</small></span>`;
+          
+          const btn = document.createElement("button");
+          btn.className = "small";
+          btn.textContent = "Aggiungi";
+          btn.onclick = () => addConcept(c, btn);
+          item.appendChild(btn);
+          sugConcepts.appendChild(item);
+        });
+      }
+
+      if (data.relations && data.relations.length) {
+        const h = document.createElement("p");
+        h.style.margin = "0.8rem 0 0.4rem";
+        h.style.color = "#8fa3d9";
+        h.textContent = "Relazioni proposte:";
+        sugRelations.appendChild(h);
+
+        data.relations.forEach((r) => {
+          const item = document.createElement("div");
+          item.className = "sug-item";
+          item.innerHTML = `<span>${r.source} <b>— ${r.type} →</b> ${r.target}</span>`;
+          
+          const btn = document.createElement("button");
+          btn.className = "small";
+          btn.textContent = "Aggiungi";
+          btn.onclick = () => addRelation(r, btn);
+          item.appendChild(btn);
+          sugRelations.appendChild(item);
+        });
+      }
+
+      sugBox.hidden = false;
+    }
+
+    async function addConcept(c, btn) {
+      btn.disabled = true;
+      const { error } = await db.from("concepts").insert({
+        name: c.name,
+        category: c.category || null,
+        description: c.description || null
+      });
+      if (error) {
+        msg.textContent = "Errore: " + error.message;
+        btn.disabled = false;
+      } else {
+        btn.textContent = "Aggiunto ✓";
+        msg.textContent = "Concetto aggiunto!";
+      }
+    }
+
+    async function addRelation(r, btn) {
+      // Prima recuperiamo gli id dei concetti dal nome
+      const { data: concepts } = await db.from("concepts").select("id, name");
+      const source = concepts.find(x => x.name.toLowerCase() === r.source.toLowerCase());
+      const target = concepts.find(x => x.name.toLowerCase() === r.target.toLowerCase());
+
+      if (!source || !target) {
+        msg.textContent = "Aggiungi prima i due concetti, poi la relazione.";
+        return;
+      }
+
+      btn.disabled = true;
+      const { error } = await db.from("relations").insert({
+        source_concept_id: source.id,
+        target_concept_id: target.id,
+        type: r.type
+      });
+      if (error) {
+        msg.textContent = "Errore: " + error.message;
+        btn.disabled = false;
+      } else {
+        btn.textContent = "Aggiunta ✓";
+        msg.textContent = "Relazione aggiunta!";
+      }
+    }
+
+    document.getElementById("btn-close-sug").onclick = () => {
+      sugBox.hidden = true;
     };
 
     searchInput.oninput = render;
