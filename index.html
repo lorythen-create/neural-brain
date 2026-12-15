@@ -8,69 +8,209 @@
     [hidden] { display: none !important; }
     body {
       margin: 0;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
       background: #0b0f1a;
       color: #e6ecff;
       font-family: system-ui, sans-serif;
-      text-align: center;
     }
-    h1 { font-size: 2.5rem; margin-bottom: 1rem; }
-    .card {
-      display: flex;
-      flex-direction: column;
-      gap: 0.75rem;
-      width: 280px;
-    }
-    input, button {
+    .wrap { max-width: 640px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+    h1 { text-align: center; font-size: 2rem; margin: 0 0 1.5rem; }
+    .card { display: flex; flex-direction: column; gap: 0.75rem; }
+    #login { max-width: 280px; margin: 0 auto; }
+    input, textarea, button {
       padding: 0.7rem;
       border-radius: 8px;
       border: 1px solid #2a3558;
       font-size: 1rem;
+      font-family: inherit;
     }
-    input { background: #141a2e; color: #e6ecff; }
+    input, textarea { background: #141a2e; color: #e6ecff; }
+    textarea { min-height: 110px; resize: vertical; }
     button { background: #4d6bff; color: white; border: none; cursor: pointer; }
     button.secondary { background: #1b2340; border: 1px solid #2a3558; }
-    #msg { color: #8fa3d9; min-height: 1.5rem; margin-top: 1rem; max-width: 280px; }
+    button.small { padding: 0.35rem 0.7rem; font-size: 0.85rem; }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+      color: #8fa3d9;
+      font-size: 0.9rem;
+    }
+    .note {
+      background: #141a2e;
+      border: 1px solid #2a3558;
+      border-radius: 10px;
+      padding: 0.9rem;
+      margin-top: 0.75rem;
+    }
+    .note h3 { margin: 0 0 0.4rem; }
+    .note p { margin: 0 0 0.6rem; white-space: pre-wrap; }
+    .meta { color: #8fa3d9; font-size: 0.8rem; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+    .tag { background: #1b2340; border-radius: 6px; padding: 0.1rem 0.4rem; margin-right: 0.3rem; }
+    #msg { color: #8fa3d9; min-height: 1.5rem; text-align: center; margin-top: 1rem; }
+    hr { border: none; border-top: 1px solid #2a3558; margin: 1.5rem 0 1rem; }
   </style>
 </head>
 <body>
-  <h1>🧠 Neural Brain</h1>
+  <div class="wrap">
+    <h1>🧠 Neural Brain</h1>
 
-  <div id="login" class="card" hidden>
-    <input id="email" type="email" placeholder="Email">
-    <input id="password" type="password" placeholder="Password (almeno 6 caratteri)">
-    <button id="btn-login">Accedi</button>
-    <button id="btn-signup" class="secondary">Crea account</button>
+    <div id="login" class="card" hidden>
+      <input id="email" type="email" placeholder="Email">
+      <input id="password" type="password" placeholder="Password (almeno 6 caratteri)">
+      <button id="btn-login">Accedi</button>
+      <button id="btn-signup" class="secondary">Crea account</button>
+    </div>
+
+    <div id="app" hidden>
+      <div class="topbar">
+        <span id="welcome"></span>
+        <button id="btn-logout" class="secondary small">Esci</button>
+      </div>
+
+      <div class="card">
+        <input id="note-title" placeholder="Titolo della nota">
+        <textarea id="note-content" placeholder="Scrivi qui la tua nota..."></textarea>
+        <input id="note-tags" placeholder="Tag separati da virgola (es. idee, lavoro)">
+        <button id="btn-add">Salva nota</button>
+      </div>
+
+      <hr>
+      <input id="search" placeholder="Cerca nelle note..." style="width: 100%; box-sizing: border-box;">
+      <div id="notes"></div>
+    </div>
+
+    <p id="msg"></p>
   </div>
 
-  <div id="app" class="card" hidden>
-    <p id="welcome"></p>
-    <button id="btn-logout" class="secondary">Esci</button>
-  </div>
-
-  <p id="msg"></p>
-
+  <script src="config.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
   <script>
-    const SUPABASE_URL = "https://dwiccwkoydbrojfcfsgy.supabase.co";
-    const SUPABASE_KEY = "sb_publishable_sc0skDBIIrIruaw7c3if9g__l_AgaSF";
-
     const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
     const loginBox = document.getElementById("login");
     const appBox = document.getElementById("app");
     const welcome = document.getElementById("welcome");
     const msg = document.getElementById("msg");
+    const notesBox = document.getElementById("notes");
+    const searchInput = document.getElementById("search");
+
+    let notes = [];
 
     function show(session) {
       loginBox.hidden = !!session;
       appBox.hidden = !session;
-      if (session) welcome.textContent = "Connesso come " + session.user.email;
+      if (session) {
+        welcome.textContent = "Connesso come " + session.user.email;
+        loadNotes();
+      } else {
+        notes = [];
+        notesBox.textContent = "";
+      }
     }
+
+    async function loadNotes() {
+      const { data, error } = await db
+        .from("notes")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (error) {
+        msg.textContent = "Errore nel caricamento: " + error.message;
+        return;
+      }
+      notes = data;
+      render();
+    }
+
+    function render() {
+      const q = searchInput.value.trim().toLowerCase();
+      notesBox.textContent = "";
+      const shown = notes.filter((n) => {
+        const testo = [n.title, n.content, (n.tags || []).join(" ")].join(" ").toLowerCase();
+        return testo.includes(q);
+      });
+      if (shown.length === 0) {
+        const vuoto = document.createElement("p");
+        vuoto.style.textAlign = "center";
+        vuoto.style.color = "#8fa3d9";
+        vuoto.textContent = notes.length === 0
+          ? "Nessuna nota ancora. Scrivi la prima!"
+          : "Nessuna nota trovata.";
+        notesBox.appendChild(vuoto);
+        return;
+      }
+      shown.forEach((n) => {
+        const box = document.createElement("div");
+        box.className = "note";
+
+        const titolo = document.createElement("h3");
+        titolo.textContent = n.title;
+        box.appendChild(titolo);
+
+        if (n.content) {
+          const testo = document.createElement("p");
+          testo.textContent = n.content;
+          box.appendChild(testo);
+        }
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+
+        const sx = document.createElement("span");
+        (n.tags || []).forEach((t) => {
+          const tag = document.createElement("span");
+          tag.className = "tag";
+          tag.textContent = t;
+          sx.appendChild(tag);
+        });
+        const data = document.createElement("span");
+        data.textContent = new Date(n.created_at).toLocaleDateString("it-IT");
+        sx.appendChild(data);
+        meta.appendChild(sx);
+
+        const del = document.createElement("button");
+        del.className = "secondary small";
+        del.textContent = "Elimina";
+        del.onclick = () => deleteNote(n.id);
+        meta.appendChild(del);
+
+        box.appendChild(meta);
+        notesBox.appendChild(box);
+      });
+    }
+
+    async function deleteNote(id) {
+      if (!confirm("Vuoi eliminare questa nota?")) return;
+      const { error } = await db.from("notes").delete().eq("id", id);
+      msg.textContent = error ? "Errore: " + error.message : "";
+      if (!error) loadNotes();
+    }
+
+    document.getElementById("btn-add").onclick = async () => {
+      const title = document.getElementById("note-title").value.trim();
+      const content = document.getElementById("note-content").value.trim();
+      const tags = document.getElementById("note-tags").value
+        .split(",")
+        .map((t) => t.trim())
+        .filter((t) => t);
+      if (!title) {
+        msg.textContent = "Scrivi almeno un titolo.";
+        return;
+      }
+      const { error } = await db.from("notes").insert({ title, content, tags });
+      if (error) {
+        msg.textContent = "Errore: " + error.message;
+        return;
+      }
+      msg.textContent = "";
+      document.getElementById("note-title").value = "";
+      document.getElementById("note-content").value = "";
+      document.getElementById("note-tags").value = "";
+      loadNotes();
+    };
+
+    searchInput.oninput = render;
 
     db.auth.getSession().then(({ data }) => show(data.session));
     db.auth.onAuthStateChange((_evento, session) => show(session));
