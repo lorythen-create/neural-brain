@@ -20,6 +20,7 @@
     button { background: #7c5cff; color: white; border: none; cursor: pointer; }
     button.secondary { background: #24243a; border: 1px solid #2f2f45; color: #dcddde; }
     button.small { padding: 0.4rem 0.7rem; font-size: 0.85rem; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
 
     #login { max-width: 280px; margin: 20vh auto 0; display: flex; flex-direction: column; gap: 0.75rem; text-align: center; }
 
@@ -35,7 +36,7 @@
     nav.links { display: flex; gap: 0.9rem; flex-wrap: wrap; align-items: center; padding: 0.75rem; border-top: 1px solid #2a2a3a; font-size: 0.85rem; }
 
     main { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; padding: 1rem; gap: 0.75rem; }
-    .main-head { display: flex; gap: 0.5rem; align-items: center; }
+    .main-head { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
     .main-head .spacer { flex: 1; }
     #title { font-size: 1.4rem; font-weight: 700; }
     #content { min-height: 45vh; resize: vertical; line-height: 1.5; }
@@ -49,6 +50,14 @@
     #backlinks button { margin: 0 0.4rem 0.4rem 0; }
     #empty { margin: auto; color: #8a8aa3; text-align: center; }
     #msg { color: #8a8aa3; min-height: 1.2rem; font-size: 0.9rem; }
+
+    #ai-panel { background: #1b1b29; border: 1px solid #2f2f45; border-radius: 10px; padding: 0.8rem; }
+    #ai-panel h4 { margin: 0 0 0.3rem; }
+    .ai-label { color: #8a8aa3; font-size: 0.85rem; margin: 0.6rem 0 0.2rem; }
+    .ai-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.45rem 0; border-bottom: 1px solid #2a2a3a; font-size: 0.95rem; }
+    .ai-row:last-child { border-bottom: none; }
+    .ai-row small { color: #8a8aa3; }
+    .ai-actions { display: flex; gap: 0.5rem; margin-top: 0.7rem; }
 
     #btn-back { display: none; }
     @media (max-width: 799px) {
@@ -91,6 +100,7 @@
           <button id="btn-back" class="secondary small">← Note</button>
           <span class="spacer"></span>
           <button id="btn-mode" class="secondary small">Anteprima</button>
+          <button id="btn-ai" class="secondary small">✨ AI</button>
           <button id="btn-save" class="small">Salva</button>
           <button id="btn-del" class="secondary small">Elimina</button>
         </div>
@@ -98,6 +108,17 @@
         <input id="tags" placeholder="Tag separati da virgola">
         <textarea id="content" placeholder="Scrivi in Markdown. Collega altre note con [[Titolo della nota]]"></textarea>
         <div id="preview" hidden></div>
+
+        <div id="ai-panel" hidden>
+          <h4>Proposte dell'AI</h4>
+          <div id="ai-concepts"></div>
+          <div id="ai-relations"></div>
+          <div class="ai-actions">
+            <button id="btn-ai-all" class="small">Aggiungi tutto</button>
+            <button id="btn-ai-close" class="secondary small">Chiudi</button>
+          </div>
+        </div>
+
         <div id="backlinks"></div>
         <div id="msg"></div>
       </div>
@@ -116,6 +137,7 @@
     let currentId = null;
     let dirty = false;
     let mode = "edit";
+    let sug = { concepts: [], relations: [] };
 
     function setView(v) { document.body.dataset.view = v; }
     function setMsg(t) { $("msg").textContent = t || ""; }
@@ -226,6 +248,7 @@
       const n = notes.find((x) => x.id === id);
       $("empty").hidden = true;
       $("editor").hidden = false;
+      $("ai-panel").hidden = true;
       $("title").value = n ? n.title : draftTitle || "";
       $("content").value = n ? n.content || "" : "";
       $("tags").value = n ? (n.tags || []).join(", ") : "";
@@ -274,6 +297,167 @@
       setView("list");
     }
 
+    // ===== AI: proposte di concetti e relazioni =====
+    async function conceptsMap() {
+      const { data, error } = await db.from("concepts").select("id, name");
+      if (error) throw error;
+      const m = {};
+      data.forEach((x) => { m[x.name.trim().toLowerCase()] = x.id; });
+      return m;
+    }
+
+    async function addConcept(c) {
+      const name = String(c.name || "").trim();
+      if (!name) return null;
+      const map = await conceptsMap();
+      if (map[name.toLowerCase()]) return map[name.toLowerCase()];
+      const { data, error } = await db
+        .from("concepts")
+        .insert({
+          name,
+          category: c.category ? String(c.category) : null,
+          description: c.description ? String(c.description) : null
+        })
+        .select("id")
+        .single();
+      if (error) throw error;
+      return data.id;
+    }
+
+    async function addRelation(r) {
+      const map = await conceptsMap();
+      const s = map[String(r.source || "").trim().toLowerCase()];
+      const t = map[String(r.target || "").trim().toLowerCase()];
+      if (!s || !t) throw new Error("aggiungi prima i due concetti");
+      if (s === t) throw new Error("origine e destinazione coincidono");
+      const type = String(r.type || "").trim() || "collegato a";
+      const ex = await db
+        .from("relations")
+        .select("id")
+        .eq("source_concept_id", s)
+        .eq("target_concept_id", t)
+        .eq("type", type)
+        .limit(1);
+      if (ex.data && ex.data.length) return;
+      const { error } = await db
+        .from("relations")
+        .insert({ source_concept_id: s, target_concept_id: t, type });
+      if (error) throw error;
+    }
+
+    function aiLabel(text) {
+      const p = document.createElement("div");
+      p.className = "ai-label";
+      p.textContent = text;
+      return p;
+    }
+
+    function aiRow(main, sub, onAdd) {
+      const row = document.createElement("div");
+      row.className = "ai-row";
+      const left = document.createElement("span");
+      const b = document.createElement("b");
+      b.textContent = main;
+      left.appendChild(b);
+      if (sub) {
+        left.appendChild(document.createElement("br"));
+        const s = document.createElement("small");
+        s.textContent = sub;
+        left.appendChild(s);
+      }
+      const btn = document.createElement("button");
+      btn.className = "small";
+      btn.textContent = "Aggiungi";
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          await onAdd();
+          btn.textContent = "Fatto ✓";
+          setMsg("");
+        } catch (e) {
+          btn.disabled = false;
+          setMsg("Errore: " + e.message);
+        }
+      };
+      row.append(left, btn);
+      return row;
+    }
+
+    function showSuggestions(data) {
+      sug = { concepts: data.concepts || [], relations: data.relations || [] };
+      const cBox = $("ai-concepts");
+      const rBox = $("ai-relations");
+      cBox.textContent = "";
+      rBox.textContent = "";
+      if (sug.concepts.length) {
+        cBox.appendChild(aiLabel("Concetti proposti"));
+        sug.concepts.forEach((c) => {
+          const sub = [c.category, c.description].filter(Boolean).join(" · ");
+          cBox.appendChild(aiRow(String(c.name || ""), sub, () => addConcept(c)));
+        });
+      }
+      if (sug.relations.length) {
+        rBox.appendChild(aiLabel("Relazioni proposte (servono i concetti già aggiunti)"));
+        sug.relations.forEach((r) => {
+          const text = String(r.source || "") + " — " + String(r.type || "") + " → " + String(r.target || "");
+          rBox.appendChild(aiRow(text, "", () => addRelation(r)));
+        });
+      }
+      if (!sug.concepts.length && !sug.relations.length) {
+        cBox.appendChild(aiLabel("Nessuna proposta, riprova."));
+      }
+      $("ai-panel").hidden = false;
+    }
+
+    async function askAI() {
+      const title = $("title").value.trim();
+      const content = $("content").value.trim();
+      if (!title && !content) { setMsg("Scrivi qualcosa nella nota prima di chiedere all'AI."); return; }
+      const btn = $("btn-ai");
+      btn.disabled = true;
+      btn.textContent = "Penso...";
+      setMsg("");
+      try {
+        const { data: { session } } = await db.auth.getSession();
+        if (!session) { setMsg("Accedi di nuovo."); return; }
+        const res = await fetch("/api/suggest", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + session.access_token
+          },
+          body: JSON.stringify({ title, content })
+        });
+        let data = {};
+        try { data = await res.json(); } catch (e) {}
+        if (!res.ok) { setMsg("Errore AI: " + (data.error || res.status)); return; }
+        showSuggestions(data);
+      } catch (err) {
+        setMsg("Errore di rete: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✨ AI";
+      }
+    }
+
+    $("btn-ai").onclick = askAI;
+    $("btn-ai-close").onclick = () => { $("ai-panel").hidden = true; };
+    $("btn-ai-all").onclick = async () => {
+      const b = $("btn-ai-all");
+      b.disabled = true;
+      let nc = 0, nr = 0, err = 0;
+      for (const c of sug.concepts) {
+        try { await addConcept(c); nc++; } catch (e) { err++; }
+      }
+      for (const r of sug.relations) {
+        try { await addRelation(r); nr++; } catch (e) { err++; }
+      }
+      b.disabled = false;
+      $("ai-panel").hidden = true;
+      setMsg("Concetti elaborati: " + nc + ", relazioni: " + nr + (err ? ", errori: " + err : "") + ".");
+    };
+
+    // ===== Eventi generali =====
     ["title", "content", "tags"].forEach((id) => {
       $(id).addEventListener("input", () => { dirty = true; });
     });
