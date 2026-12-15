@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Neural Brain · Cervello 3D</title>
+  <style>
+    [hidden] { display: none !important; }
+    body { margin: 0; background: #0b0f1a; color: #e6ecff; font-family: system-ui, sans-serif; }
+    .wrap { max-width: 1000px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+    h1 { text-align: center; font-size: 2rem; margin: 0 0 1rem; }
+    a { color: #8fa3d9; }
+    .topbar { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; font-size: 0.9rem; }
+    #graph {
+      height: 70vh; border: 1px solid #2a3558; border-radius: 12px;
+      background: #0b0f1a; overflow: hidden;
+    }
+    #info {
+      margin-top: 1rem; padding: 0.8rem; border-radius: 10px;
+      background: #141a2e; border: 1px solid #2a3558; color: #8fa3d9; min-height: 3rem;
+      white-space: pre-wrap;
+    }
+    #msg { color: #8fa3d9; text-align: center; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🧠 Il tuo cervello 3D</h1>
+
+    <div id="need-login" hidden style="text-align:center">
+      <p>Per vedere il cervello devi prima accedere.</p>
+      <p><a href="index.html">Vai alla pagina di accesso</a></p>
+    </div>
+
+    <div id="app" hidden>
+      <div class="topbar">
+        <a href="index.html">← Note</a>
+        <a href="concepts.html">Concetti</a>
+        <a href="graph.html">Grafo 2D →</a>
+      </div>
+      <div id="graph"></div>
+      <div id="info">Trascina per ruotare, usa la rotellina (o due dita) per ingrandire, clicca un neurone per avvicinarti e leggerne i dettagli.</div>
+    </div>
+
+    <p id="msg"></p>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/3d-force-graph@1.73.4/dist/3d-force-graph.min.js"></script>
+  <script>
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    const msg = document.getElementById("msg");
+    const info = document.getElementById("info");
+
+    function esc(s) {
+      return String(s == null ? "" : s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    async function draw() {
+      const c = await db.from("concepts").select("*");
+      const r = await db.from("relations").select("*");
+      if (c.error || r.error) {
+        msg.textContent = "Errore nel caricamento: " + (c.error || r.error).message;
+        return;
+      }
+      if (c.data.length === 0) {
+        msg.textContent = "Non ci sono ancora concetti da mostrare. Creane qualcuno nella pagina Concetti.";
+        return;
+      }
+
+      const nodes = c.data.map((x) => ({
+        id: x.id,
+        name: x.name,
+        category: x.category || "",
+        description: x.description || ""
+      }));
+      const links = r.data.map((x) => ({
+        source: x.source_concept_id,
+        target: x.target_concept_id,
+        type: x.type
+      }));
+
+      const el = document.getElementById("graph");
+      const Graph = ForceGraph3D()(el)
+        .backgroundColor("#0b0f1a")
+        .graphData({ nodes, links })
+        .nodeLabel((n) => esc(n.name))
+        .nodeAutoColorBy("category")
+        .nodeVal(4)
+        .nodeOpacity(0.95)
+        .linkLabel((l) => esc(l.type))
+        .linkColor(() => "#4a5a8f")
+        .linkWidth(1)
+        .linkDirectionalArrowLength(4)
+        .linkDirectionalArrowRelPos(1)
+        .linkDirectionalParticles(2)
+        .linkDirectionalParticleWidth(1.5)
+        .onNodeClick((n) => {
+          const dist = 80;
+          const len = Math.hypot(n.x, n.y, n.z) || 1;
+          const ratio = 1 + dist / len;
+          Graph.cameraPosition(
+            { x: n.x * ratio, y: n.y * ratio, z: n.z * ratio },
+            n,
+            1000
+          );
+          const parti = [n.name];
+          if (n.category) parti.push("Categoria: " + n.category);
+          if (n.description) parti.push(n.description);
+          info.textContent = parti.join("\n");
+        });
+
+      Graph.width(el.clientWidth).height(el.clientHeight);
+      window.addEventListener("resize", () => {
+        Graph.width(el.clientWidth).height(el.clientHeight);
+      });
+    }
+
+    db.auth.getSession().then(({ data }) => {
+      const session = data.session;
+      document.getElementById("need-login").hidden = !!session;
+      document.getElementById("app").hidden = !session;
+      if (session) draw();
+    });
+  </script>
+</body>
+</html>
