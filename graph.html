@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Neural Brain · Grafo</title>
+  <style>
+    [hidden] { display: none !important; }
+    body { margin: 0; background: #0b0f1a; color: #e6ecff; font-family: system-ui, sans-serif; }
+    .wrap { max-width: 900px; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+    h1 { text-align: center; font-size: 2rem; margin: 0 0 1rem; }
+    a { color: #8fa3d9; }
+    .topbar { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; font-size: 0.9rem; }
+    #graph { height: 65vh; border: 1px solid #2a3558; border-radius: 12px; background: #0f1424; }
+    #info {
+      margin-top: 1rem; padding: 0.8rem; border-radius: 10px;
+      background: #141a2e; border: 1px solid #2a3558; color: #8fa3d9; min-height: 3rem;
+      white-space: pre-wrap;
+    }
+    #msg { color: #8fa3d9; text-align: center; margin-top: 1rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🧠 Grafo dei concetti</h1>
+
+    <div id="need-login" hidden style="text-align:center">
+      <p>Per vedere il grafo devi prima accedere.</p>
+      <p><a href="index.html">Vai alla pagina di accesso</a></p>
+    </div>
+
+    <div id="app" hidden>
+      <div class="topbar">
+        <a href="index.html">← Note</a>
+        <a href="concepts.html">Concetti →</a>
+      </div>
+      <div id="graph"></div>
+      <div id="info">Clicca un concetto per vederne i dettagli. Puoi trascinare i puntini e usare la rotellina per ingrandire.</div>
+    </div>
+
+    <p id="msg"></p>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vis-network@9.1.9/standalone/umd/vis-network.min.js"></script>
+  <script>
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    const msg = document.getElementById("msg");
+    const info = document.getElementById("info");
+
+    async function draw() {
+      const c = await db.from("concepts").select("*");
+      const r = await db.from("relations").select("*");
+      if (c.error || r.error) {
+        msg.textContent = "Errore nel caricamento: " + (c.error || r.error).message;
+        return;
+      }
+      const concepts = c.data;
+      const relations = r.data;
+
+      if (concepts.length === 0) {
+        msg.textContent = "Non ci sono ancora concetti da mostrare. Creane qualcuno nella pagina Concetti.";
+        return;
+      }
+
+      const nodes = new vis.DataSet(
+        concepts.map((x) => ({ id: x.id, label: x.name }))
+      );
+      const edges = new vis.DataSet(
+        relations.map((x) => ({
+          id: x.id,
+          from: x.source_concept_id,
+          to: x.target_concept_id,
+          label: x.type
+        }))
+      );
+
+      const network = new vis.Network(
+        document.getElementById("graph"),
+        { nodes, edges },
+        {
+          nodes: {
+            shape: "dot",
+            size: 16,
+            color: { background: "#4d6bff", border: "#8fa3d9" },
+            font: { color: "#e6ecff" }
+          },
+          edges: {
+            arrows: "to",
+            color: { color: "#4a5a8f", highlight: "#8fa3d9" },
+            font: { color: "#8fa3d9", size: 11, strokeWidth: 0, align: "middle" },
+            smooth: true
+          },
+          physics: { stabilization: true },
+          interaction: { hover: true }
+        }
+      );
+
+      network.on("click", (p) => {
+        if (p.nodes.length === 0) return;
+        const x = concepts.find((k) => k.id === p.nodes[0]);
+        if (!x) return;
+        const parti = [x.name];
+        if (x.category) parti.push("Categoria: " + x.category);
+        if (x.description) parti.push(x.description);
+        info.textContent = parti.join("\n");
+      });
+    }
+
+    db.auth.getSession().then(({ data }) => {
+      const session = data.session;
+      document.getElementById("need-login").hidden = !!session;
+      document.getElementById("app").hidden = !session;
+      if (session) draw();
+    });
+  </script>
+</body>
+</html>
