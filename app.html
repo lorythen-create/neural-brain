@@ -51,4 +51,457 @@
     #preview h1, #preview h2, #preview h3 { margin: 1rem 0 0.4rem; }
     #preview code { background: #1b1b29; padding: 0.1rem 0.3rem; border-radius: 4px; }
     #preview pre { background: #1b1b29; padding: 0.7rem; border-radius: 8px; overflow-x: auto; }
-    #preview blockquote { border-left: 3px solid
+    #preview blockquote { border-left: 3px solid #7c5cff; margin-left: 0; padding-left: 0.8rem; color: #a0a0b8; }
+    #backlinks { border-top: 1px solid #2a2a3a; padding-top: 0.75rem; }
+    #backlinks h4 { margin: 0 0 0.4rem; color: #8a8aa3; font-weight: 600; }
+    #backlinks button { margin: 0 0.4rem 0.4rem 0; }
+    #empty { margin: auto; color: #8a8aa3; text-align: center; }
+    #msg { color: #8a8aa3; min-height: 1.2rem; font-size: 0.9rem; }
+
+    #ai-panel { background: #1b1b29; border: 1px solid #2f2f45; border-radius: 10px; padding: 0.8rem; }
+    #ai-panel h4 { margin: 0 0 0.3rem; }
+    .ai-label { color: #8a8aa3; font-size: 0.85rem; margin: 0.6rem 0 0.2rem; }
+    .ai-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.45rem 0; border-bottom: 1px solid #2a2a3a; font-size: 0.95rem; }
+    .ai-row:last-child { border-bottom: none; }
+    .ai-row small { color: #8a8aa3; }
+    .ai-actions { display: flex; gap: 0.5rem; margin-top: 0.7rem; }
+
+    #btn-back { display: none; }
+    @media (max-width: 799px) {
+      .app { grid-template-columns: 1fr; }
+      body[data-view="list"] main { display: none; }
+      body[data-view="note"] aside { display: none; }
+      #btn-back { display: inline-block; }
+    }
+  </style>
+</head>
+<body data-view="list">
+  <div id="login" hidden>
+    <h1>🧠 Neural Brain</h1>
+    <input id="email" type="email" placeholder="Email">
+    <input id="password" type="password" placeholder="Password">
+    <button id="btn-login">Accedi</button>
+    <p id="login-msg" style="color:#8a8aa3"></p>
+  </div>
+
+  <div id="app" class="app" hidden>
+    <aside>
+      <div class="side-head">
+        <input id="search" placeholder="Cerca nelle note...">
+        <button id="btn-new" title="Nuova nota">＋</button>
+      </div>
+      <div id="list"></div>
+      <nav class="links">
+        <a href="brain3d.html">Cervello 3D</a>
+        <a href="graph.html">Grafo 2D</a>
+        <a href="concepts.html">Concetti</a>
+        <button id="btn-logout" class="secondary small">Esci</button>
+      </nav>
+    </aside>
+
+    <main>
+      <div id="empty">Seleziona una nota<br>oppure creane una nuova con ＋</div>
+
+      <div id="editor" hidden style="display:contents">
+        <div class="main-head">
+          <button id="btn-back" class="secondary small">← Note</button>
+          <span class="spacer"></span>
+          <button id="btn-mode" class="secondary small">Anteprima</button>
+          <button id="btn-ai" class="secondary small">✨ AI</button>
+          <button id="btn-save" class="small">Salva</button>
+          <button id="btn-del" class="secondary small">Elimina</button>
+        </div>
+        <input id="title" placeholder="Titolo">
+        <input id="tags" placeholder="Tag separati da virgola">
+        <textarea id="content" placeholder="Scrivi in Markdown. Collega altre note con [[Titolo della nota]]"></textarea>
+        <div id="preview" hidden></div>
+
+        <div id="ai-panel" hidden>
+          <h4>Proposte dell'AI</h4>
+          <div id="ai-concepts"></div>
+          <div id="ai-relations"></div>
+          <div class="ai-actions">
+            <button id="btn-ai-all" class="small">Aggiungi tutto</button>
+            <button id="btn-ai-close" class="secondary small">Chiudi</button>
+          </div>
+        </div>
+
+        <div id="backlinks"></div>
+        <div id="msg"></div>
+      </div>
+    </main>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <script>
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    const $ = (id) => document.getElementById(id);
+
+    let notes = [];
+    let currentId = null;
+    let dirty = false;
+    let mode = "edit";
+    let sug = { concepts: [], relations: [] };
+
+    function setView(v) { document.body.dataset.view = v; }
+    function setMsg(t) { $("msg").textContent = t || ""; }
+
+    function wikiTitles(text) {
+      const out = [];
+      const re = /\[\[([^\[\]\n]+)\]\]/g;
+      let m;
+      while ((m = re.exec(text || ""))) out.push(m[1].trim().toLowerCase());
+      return out;
+    }
+
+    async function loadNotes() {
+      const { data, error } = await db
+        .from("notes")
+        .select("*")
+        .order("updated_at", { ascending: false });
+      if (error) { setMsg("Errore nel caricamento: " + error.message); return; }
+      notes = data;
+      renderList();
+    }
+
+    function renderList() {
+      const q = $("search").value.trim().toLowerCase();
+      const box = $("list");
+      box.textContent = "";
+      const shown = notes.filter((n) =>
+        [n.title, n.content, (n.tags || []).join(" ")].join(" ").toLowerCase().includes(q)
+      );
+      if (shown.length === 0) {
+        const p = document.createElement("p");
+        p.style.cssText = "text-align:center;color:#8a8aa3;padding:1rem";
+        p.textContent = notes.length === 0 ? "Nessuna nota ancora." : "Nessuna nota trovata.";
+        box.appendChild(p);
+        return;
+      }
+      shown.forEach((n) => {
+        const item = document.createElement("div");
+        item.className = "item" + (n.id === currentId ? " active" : "");
+        const t = document.createElement("div");
+        t.className = "t";
+        t.textContent = n.title;
+        const s = document.createElement("div");
+        s.className = "s";
+        s.textContent = (n.content || "").replace(/\s+/g, " ").slice(0, 80);
+        item.append(t, s);
+        item.onclick = () => openNote(n.id);
+        box.appendChild(item);
+      });
+    }
+
+    function setMode(m) {
+      mode = m;
+      $("content").hidden = m !== "edit";
+      $("preview").hidden = m !== "preview";
+      $("btn-mode").textContent = m === "edit" ? "Anteprima" : "Modifica";
+      if (m === "preview") renderPreview();
+    }
+
+    function renderPreview() {
+      const raw = $("content").value.replace(/\[\[([^\[\]\n]+)\]\]/g, (m, t) => {
+        const enc = encodeURIComponent(t.trim()).replace(/\(/g, "%28").replace(/\)/g, "%29");
+        return "[" + t.trim() + "](#wiki/" + enc + ")";
+      });
+      const box = $("preview");
+      box.innerHTML = DOMPurify.sanitize(marked.parse(raw));
+      box.querySelectorAll("a").forEach((a) => {
+        if (!(a.getAttribute("href") || "").startsWith("#wiki/")) {
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+        }
+      });
+    }
+
+    $("preview").addEventListener("click", (e) => {
+      const a = e.target.closest("a");
+      if (!a) return;
+      const href = a.getAttribute("href") || "";
+      if (!href.startsWith("#wiki/")) return;
+      e.preventDefault();
+      const title = decodeURIComponent(href.slice(6));
+      const found = notes.find((n) => n.title.trim().toLowerCase() === title.toLowerCase());
+      if (found) openNote(found.id);
+      else openNote(null, title);
+    });
+
+    function renderBacklinks() {
+      const box = $("backlinks");
+      box.textContent = "";
+      const title = $("title").value.trim().toLowerCase();
+      if (!title) return;
+      const refs = notes.filter((n) => n.id !== currentId && wikiTitles(n.content).includes(title));
+      const h = document.createElement("h4");
+      h.textContent = "Collegamenti in entrata (" + refs.length + ")";
+      box.appendChild(h);
+      refs.forEach((n) => {
+        const b = document.createElement("button");
+        b.className = "secondary small";
+        b.textContent = n.title;
+        b.onclick = () => openNote(n.id);
+        box.appendChild(b);
+      });
+    }
+
+    function openNote(id, draftTitle) {
+      if (dirty && !confirm("Hai modifiche non salvate. Continuare senza salvare?")) return;
+      currentId = id || null;
+      const n = notes.find((x) => x.id === id);
+      $("empty").hidden = true;
+      $("editor").hidden = false;
+      $("ai-panel").hidden = true;
+      $("title").value = n ? n.title : draftTitle || "";
+      $("content").value = n ? n.content || "" : "";
+      $("tags").value = n ? (n.tags || []).join(", ") : "";
+      $("btn-del").hidden = !n;
+      dirty = !n && !!draftTitle;
+      setMode("edit");
+      setView("note");
+      renderList();
+      renderBacklinks();
+      setMsg("");
+    }
+
+    async function save() {
+      const title = $("title").value.trim();
+      if (!title) { setMsg("Scrivi un titolo."); return; }
+      const content = $("content").value;
+      const tags = $("tags").value.split(",").map((t) => t.trim()).filter(Boolean);
+      let error;
+      if (currentId) {
+        ({ error } = await db
+          .from("notes")
+          .update({ title, content, tags, updated_at: new Date().toISOString() })
+          .eq("id", currentId));
+      } else {
+        const r = await db.from("notes").insert({ title, content, tags }).select().single();
+        error = r.error;
+        if (!error) currentId = r.data.id;
+      }
+      if (error) { setMsg("Errore: " + error.message); return; }
+      dirty = false;
+      $("btn-del").hidden = false;
+      await loadNotes();
+      renderBacklinks();
+      setMsg("Salvato ✓");
+    }
+
+    async function removeNote() {
+      if (!currentId || !confirm("Eliminare questa nota?")) return;
+      const { error } = await db.from("notes").delete().eq("id", currentId);
+      if (error) { setMsg("Errore: " + error.message); return; }
+      currentId = null;
+      dirty = false;
+      $("editor").hidden = true;
+      $("empty").hidden = false;
+      await loadNotes();
+      setView("list");
+    }
+
+    // ===== AI: proposte di concetti e relazioni =====
+    async function conceptsMap() {
+      const { data, error } = await db.from("concepts").select("id, name");
+      if (error) throw error;
+      const m = {};
+      data.forEach((x) => { m[x.name.trim().toLowerCase()] = x.id; });
+      return m;
+    }
+
+    async function addConcept(c) {
+      const name = String(c.name || "").trim();
+      if (!name) return null;
+      const map = await conceptsMap();
+      if (map[name.toLowerCase()]) return map[name.toLowerCase()];
+      const { data, error } = await db
+        .from("concepts")
+        .insert({
+          name,
+          category: c.category ? String(c.category) : null,
+          description: c.description ? String(c.description) : null
+        })
+        .select("id")
+        .single();
+      if (error) throw error;
+      return data.id;
+    }
+
+    async function addRelation(r) {
+      const map = await conceptsMap();
+      const s = map[String(r.source || "").trim().toLowerCase()];
+      const t = map[String(r.target || "").trim().toLowerCase()];
+      if (!s || !t) throw new Error("aggiungi prima i due concetti");
+      if (s === t) throw new Error("origine e destinazione coincidono");
+      const type = String(r.type || "").trim() || "collegato a";
+      const ex = await db
+        .from("relations")
+        .select("id")
+        .eq("source_concept_id", s)
+        .eq("target_concept_id", t)
+        .eq("type", type)
+        .limit(1);
+      if (ex.data && ex.data.length) return;
+      const { error } = await db
+        .from("relations")
+        .insert({ source_concept_id: s, target_concept_id: t, type });
+      if (error) throw error;
+    }
+
+    function aiLabel(text) {
+      const p = document.createElement("div");
+      p.className = "ai-label";
+      p.textContent = text;
+      return p;
+    }
+
+    function aiRow(main, sub, onAdd) {
+      const row = document.createElement("div");
+      row.className = "ai-row";
+      const left = document.createElement("span");
+      const b = document.createElement("b");
+      b.textContent = main;
+      left.appendChild(b);
+      if (sub) {
+        left.appendChild(document.createElement("br"));
+        const s = document.createElement("small");
+        s.textContent = sub;
+        left.appendChild(s);
+      }
+      const btn = document.createElement("button");
+      btn.className = "small";
+      btn.textContent = "Aggiungi";
+      btn.onclick = async () => {
+        btn.disabled = true;
+        try {
+          await onAdd();
+          btn.textContent = "Fatto ✓";
+          setMsg("");
+        } catch (e) {
+          btn.disabled = false;
+          setMsg("Errore: " + e.message);
+        }
+      };
+      row.append(left, btn);
+      return row;
+    }
+
+    function showSuggestions(data) {
+      sug = { concepts: data.concepts || [], relations: data.relations || [] };
+      const cBox = $("ai-concepts");
+      const rBox = $("ai-relations");
+      cBox.textContent = "";
+      rBox.textContent = "";
+      if (sug.concepts.length) {
+        cBox.appendChild(aiLabel("Concetti proposti"));
+        sug.concepts.forEach((c) => {
+          const sub = [c.category, c.description].filter(Boolean).join(" · ");
+          cBox.appendChild(aiRow(String(c.name || ""), sub, () => addConcept(c)));
+        });
+      }
+      if (sug.relations.length) {
+        rBox.appendChild(aiLabel("Relazioni proposte (servono i concetti già aggiunti)"));
+        sug.relations.forEach((r) => {
+          const text = String(r.source || "") + " — " + String(r.type || "") + " → " + String(r.target || "");
+          rBox.appendChild(aiRow(text, "", () => addRelation(r)));
+        });
+      }
+      if (!sug.concepts.length && !sug.relations.length) {
+        cBox.appendChild(aiLabel("Nessuna proposta, riprova."));
+      }
+      $("ai-panel").hidden = false;
+    }
+
+    async function askAI() {
+      const title = $("title").value.trim();
+      const content = $("content").value.trim();
+      if (!title && !content) { setMsg("Scrivi qualcosa nella nota prima di chiedere all'AI."); return; }
+      const btn = $("btn-ai");
+      btn.disabled = true;
+      btn.textContent = "Penso...";
+      setMsg("");
+      try {
+        const { data: { session } } = await db.auth.getSession();
+        if (!session) { setMsg("Accedi di nuovo."); return; }
+        const res = await fetch("/api/suggest", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + session.access_token
+          },
+          body: JSON.stringify({ title, content })
+        });
+        let data = {};
+        try { data = await res.json(); } catch (e) {}
+        if (!res.ok) { setMsg("Errore AI: " + (data.error || res.status)); return; }
+        showSuggestions(data);
+      } catch (err) {
+        setMsg("Errore di rete: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "✨ AI";
+      }
+    }
+
+    $("btn-ai").onclick = askAI;
+    $("btn-ai-close").onclick = () => { $("ai-panel").hidden = true; };
+    $("btn-ai-all").onclick = async () => {
+      const b = $("btn-ai-all");
+      b.disabled = true;
+      let nc = 0, nr = 0, err = 0;
+      for (const c of sug.concepts) {
+        try { await addConcept(c); nc++; } catch (e) { err++; }
+      }
+      for (const r of sug.relations) {
+        try { await addRelation(r); nr++; } catch (e) { err++; }
+      }
+      b.disabled = false;
+      $("ai-panel").hidden = true;
+      setMsg("Concetti elaborati: " + nc + ", relazioni: " + nr + (err ? ", errori: " + err : "") + ".");
+    };
+
+    // ===== Eventi generali =====
+    ["title", "content", "tags"].forEach((id) => {
+      $(id).addEventListener("input", () => { dirty = true; });
+    });
+    $("title").addEventListener("input", renderBacklinks);
+    $("search").addEventListener("input", renderList);
+    $("btn-new").onclick = () => openNote(null);
+    $("btn-save").onclick = save;
+    $("btn-del").onclick = removeNote;
+    $("btn-mode").onclick = () => setMode(mode === "edit" ? "preview" : "edit");
+    $("btn-back").onclick = () => {
+      if (dirty && !confirm("Hai modifiche non salvate. Continuare senza salvare?")) return;
+      dirty = false;
+      setView("list");
+    };
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "s" && !$("editor").hidden) {
+        e.preventDefault();
+        save();
+      }
+    });
+
+    $("btn-login").onclick = async () => {
+      const { error } = await db.auth.signInWithPassword({
+        email: $("email").value,
+        password: $("password").value
+      });
+      $("login-msg").textContent = error ? "Errore: " + error.message : "";
+    };
+    $("btn-logout").onclick = async () => { await db.auth.signOut(); };
+
+    function show(session) {
+      $("login").hidden = !!session;
+      $("app").hidden = !session;
+      if (session) loadNotes();
+    }
+    db.auth.getSession().then(({ data }) => show(data.session));
+    db.auth.onAuthStateChange((_e, session) => show(session));
+  </script>
+</body>
+</html>
