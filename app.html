@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#12121a">
   <title>Neural Brain</title>
-    <link rel="manifest" href="/manifest.json">
+  <link rel="manifest" href="/manifest.json">
   <link rel="apple-touch-icon" href="/api/icon?size=180">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -51,77 +51,4 @@
     #preview h1, #preview h2, #preview h3 { margin: 1rem 0 0.4rem; }
     #preview code { background: #1b1b29; padding: 0.1rem 0.3rem; border-radius: 4px; }
     #preview pre { background: #1b1b29; padding: 0.7rem; border-radius: 8px; overflow-x: auto; }
-    #preview blockquote { border-left: 3px solid #7c5cff; margin-left: 0; padding-left: 0.8rem; color: #a0a0b8; }
-    #backlinks { border-top: 1px solid #2a2a3a; padding-top: 0.75rem; }
-    #backlinks h4 { margin: 0 0 0.4rem; color: #8a8aa3; font-weight: 600; }
-    #backlinks button { margin: 0 0.4rem 0.4rem 0; }
-    #empty { margin: auto; color: #8a8aa3; text-align: center; }
-    #msg { color: #8a8aa3; min-height: 1.2rem; font-size: 0.9rem; }
-
-    #ai-panel { background: #1b1b29; border: 1px solid #2f2f45; border-radius: 10px; padding: 0.8rem; }
-    #ai-panel h4 { margin: 0 0 0.3rem; }
-    .ai-label { color: #8a8aa3; font-size: 0.85rem; margin: 0.6rem 0 0.2rem; }
-    .ai-row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.45rem 0; border-bottom: 1px solid #2a2a3a; font-size: 0.95rem; }
-    .ai-row:last-child { border-bottom: none; }
-    .ai-row small { color: #8a8aa3; }
-    .ai-actions { display: flex; gap: 0.5rem; margin-top: 0.7rem; }
-
-    #btn-back { display: none; }
-    @media (max-width: 799px) {
-      .app { grid-template-columns: 1fr; }
-      body[data-view="list"] main { display: none; }
-      body[data-view="note"] aside { display: none; }
-      #btn-back { display: inline-block; }
-    }
-  </style>
-</head>
-<body data-view="list">
-  <div id="login" hidden>
-    <h1>🧠 Neural Brain</h1>
-    <input id="email" type="email" placeholder="Email">
-    <input id="password" type="password" placeholder="Password">
-    <button id="btn-login">Accedi</button>
-    <p id="login-msg" style="color:#8a8aa3"></p>
-  </div>
-
-  <div id="app" class="app" hidden>
-    <aside>
-      <div class="side-head">
-        <input id="search" placeholder="Cerca nelle note...">
-        <button id="btn-new" title="Nuova nota">＋</button>
-      </div>
-      <div id="list"></div>
-      <nav class="links">
-        <a href="brain3d.html">Cervello 3D</a>
-        <a href="graph.html">Grafo 2D</a>
-        <a href="concepts.html">Concetti</a>
-        <button id="btn-logout" class="secondary small">Esci</button>
-      </nav>
-    </aside>
-
-    <main>
-      <div id="empty">Seleziona una nota<br>oppure creane una nuova con ＋</div>
-
-      <div id="editor" hidden style="display:contents">
-        <div class="main-head">
-          <button id="btn-back" class="secondary small">← Note</button>
-          <span class="spacer"></span>
-          <button id="btn-mode" class="secondary small">Anteprima</button>
-          <button id="btn-ai" class="secondary small">✨ AI</button>
-          <button id="btn-save" class="small">Salva</button>
-          <button id="btn-del" class="secondary small">Elimina</button>
-        </div>
-        <input id="title" placeholder="Titolo">
-        <input id="tags" placeholder="Tag separati da virgola">
-        <textarea id="content" placeholder="Scrivi in Markdown. Collega altre note con [[Titolo della nota]]"></textarea>
-        <div id="preview" hidden></div>
-
-        <div id="ai-panel" hidden>
-          <h4>Proposte dell'AI</h4>
-          <div id="ai-concepts"></div>
-          <div id="ai-relations"></div>
-          <div class="ai-actions">
-            <button id="btn-ai-all" class="small">Aggiungi tutto</button>
-            <button id="btn-ai-close" class="secondary small">Chiudi</button>
-          </div>
-        </div>
+    #preview blockquote { border-left: 3px solid
