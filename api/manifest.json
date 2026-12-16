@@ -1,0 +1,16 @@
+{
+  "name": "Neural Brain",
+  "short_name": "Brain",
+  "description": "Il mio secondo cervello digitale",
+  "start_url": "/app.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#12121a",
+  "theme_color": "#12121a",
+  "lang": "it",
+  "icons": [
+    { "src": "/api/icon?size=192", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/api/icon?size=512", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/api/icon?size=512", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
